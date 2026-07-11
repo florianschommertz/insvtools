@@ -3,6 +3,7 @@ package org.insvtools.commands;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
 
 import java.io.ByteArrayOutputStream;
@@ -82,13 +83,13 @@ public class PreviewCommand extends AbstractCommand {
         ExecutorService executor = Executors.newCachedThreadPool();
         server.setExecutor(executor);
 
-        server.createContext("/", exchange -> serveResource(exchange, "/preview.html", "text/html; charset=utf-8"));
-        server.createContext("/info", this::handleInfo);
-        server.createContext("/video", this::handleVideo);
-        server.createContext("/thumb", this::handleThumb);
-        server.createContext("/cut", this::handleCut);
-        server.createContext("/jobs", this::handleJobs);
-        server.createContext("/open", this::handleOpen);
+        server.createContext("/", guard(exchange -> serveResource(exchange, "/preview.html", "text/html; charset=utf-8")));
+        server.createContext("/info", guard(this::handleInfo));
+        server.createContext("/video", guard(this::handleVideo));
+        server.createContext("/thumb", guard(this::handleThumb));
+        server.createContext("/cut", guard(this::handleCut));
+        server.createContext("/jobs", guard(this::handleJobs));
+        server.createContext("/open", guard(this::handleOpen));
 
         server.start();
 
@@ -163,6 +164,70 @@ public class PreviewCommand extends AbstractCommand {
         }
 
         return mainFile;
+    }
+
+    // ---------------------------------------------------------------- request guard
+
+    /**
+     * The server binds to loopback, but a browser can still reach it from any web page:
+     * this guard blocks the two resulting attacks. Rejecting non-loopback Host headers
+     * defeats DNS rebinding (which would otherwise let a remote site read local files via
+     * /video); rejecting foreign Origins defeats cross-site requests (CSRF) to /open and /cut.
+     */
+    private HttpHandler guard(HttpHandler handler) {
+        return exchange -> {
+            if (!isLoopbackHost(exchange.getRequestHeaders().getFirst("Host"))
+                    || !isAllowedOrigin(exchange.getRequestHeaders().getFirst("Origin"))) {
+                sendText(exchange, 403, "Forbidden");
+                return;
+            }
+
+            handler.handle(exchange);
+        };
+    }
+
+    private static String hostOf(String hostHeader) {
+        if (hostHeader == null) {
+            return null;
+        }
+
+        String host = hostHeader.trim();
+
+        if (host.startsWith("[")) { // IPv6 literal, e.g. [::1]:8990
+            int close = host.indexOf(']');
+            return close > 0 ? host.substring(1, close) : host;
+        }
+
+        int colon = host.indexOf(':');
+        return colon >= 0 ? host.substring(0, colon) : host;
+    }
+
+    private static boolean isLoopbackName(String host) {
+        return "127.0.0.1".equals(host) || "::1".equals(host) || "localhost".equalsIgnoreCase(host);
+    }
+
+    /** A missing Host header (HTTP/1.0) is allowed; a present one must name loopback. */
+    private static boolean isLoopbackHost(String hostHeader) {
+        return hostHeader == null || isLoopbackName(hostOf(hostHeader));
+    }
+
+    /**
+     * Same-origin (and non-browser) requests carry no Origin or one pointing at loopback;
+     * a cross-site request from another web page carries that page's origin and is rejected.
+     * A literal "null" origin (sandboxed iframe, file://) is treated as foreign, our own
+     * loopback page never sends it.
+     */
+    private static boolean isAllowedOrigin(String origin) {
+        if (origin == null) {
+            return true;
+        }
+
+        int schemeEnd = origin.indexOf("://");
+        if (schemeEnd < 0) {
+            return false;
+        }
+
+        return isLoopbackName(hostOf(origin.substring(schemeEnd + 3)));
     }
 
     // ---------------------------------------------------------------- handlers
