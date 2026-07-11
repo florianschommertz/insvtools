@@ -1,1 +1,8 @@
 .idea
+target/
+.DS_Store
+*.log
+.playwright-mcp/
+src/test/resources/*.insv
+src/test/resources/*.lrv
+!src/test/resources/sample.insv
