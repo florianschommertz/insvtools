@@ -18,7 +18,7 @@ public class InsvTools {
 
     public static int run(String... args) throws Exception {
         String ver = InsvTools.class.getPackage().getImplementationVersion();
-        if (args.length < 2) {
+        if (args.length < 2 && !(args.length == 1 && args[0].equals("preview"))) {
             System.out.println("InsvTools v." + ver);
             System.out.println("Toolkit for working with Insta360 cameras video files");
             System.out.println("Usage (jar):    java -jar insvtools.jar <cmd> [parameters] <filename>");
@@ -30,6 +30,11 @@ public class InsvTools {
             System.out.println("        [--timestamp-scale=<scale>] - Gyro records timestamp scale (autodetect by default)");
             System.out.println("        [--group=<true/false>]      - process the whole group of files related to specified file (true by default)");
             System.out.println("        [--out-file=<filename>]     - use specified output file (by default 'cut' suffix will be added to the original file name)");
+            System.out.println();
+            System.out.println("    preview                         - open a web UI to preview the file, select segments to keep and cut them");
+            System.out.println("                                      (the filename is optional, files can also be opened from the UI)");
+            System.out.println("        [--port=<port>]             - HTTP port of the local web UI (8990 by default)");
+            System.out.println("        [--ffmpeg=<path>]           - path to ffmpeg binary used for filmstrip thumbnails ('ffmpeg' from PATH by default)");
             System.out.println();
             System.out.println("    dump-meta                       - dump insv file metadata");
             System.out.println("        [--frame-type=<frame-type>] - dump only specified integer frame type (by default all frames will be dumped)");
@@ -56,7 +61,12 @@ public class InsvTools {
             String cmdName = args[0];
             String fileName = args[args.length - 1];
 
-            for (int i = 1; i < args.length - 1; i++) {
+            // The preview command can be started without a file, it can be opened from the UI.
+            if (cmdName.equals("preview") && (args.length == 1 || fileName.startsWith("--"))) {
+                fileName = null;
+            }
+
+            for (int i = 1; i < (fileName == null ? args.length : args.length - 1); i++) {
                 if (args[i].contains("=")) {
                     String[] pair = args[i].split("=", 2);
                     parameters.put(pair[0], pair[1]);
@@ -100,6 +110,11 @@ public class InsvTools {
                 }
 
                 cmd = new CutCommand(fileName, cutFileName, parseTime(startTime), parseTime(endTime), scale, groupOfFiles);
+            } else if (cmdName.equals("preview")) {
+                String port = parameters.remove("--port");
+                String ffmpeg = parameters.remove("--ffmpeg");
+
+                cmd = new PreviewCommand(fileName, port == null ? 8990 : Integer.parseInt(port), ffmpeg);
             }
 
             if (cmd == null) {

@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>InsvTools Preview</title>
+<style>
+  :root {
+    --bg: #14161a; --panel: #1d2026; --border: #30343c;
+    --text: #e6e8eb; --muted: #8b919c; --accent: #4da3ff; --keep: #38b26b; --err: #e05656;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 14px/1.5 -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .wrap { max-width: 1100px; margin: 0 auto; padding: 16px; }
+  header { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+  header h1 { font-size: 17px; margin: 0; }
+  header .muted { color: var(--muted); font-size: 12px; }
+  video { width: 100%; max-height: 54vh; background: #000; border-radius: 8px; outline: none; }
+  .scrub { display: none; position: relative; background: #000; border-radius: 8px;
+           min-height: 240px; text-align: center; }
+  .scrub img { max-width: 100%; max-height: 54vh; display: inline-block; }
+  .scrub .time { position: absolute; left: 12px; bottom: 10px; background: rgba(0,0,0,.65);
+                 padding: 3px 10px; border-radius: 5px; font-size: 15px; font-variant-numeric: tabular-nums; }
+  .scrub .steps { position: absolute; right: 12px; bottom: 10px; display: flex; gap: 6px; }
+  .scrub .steps button { padding: 3px 9px; font-size: 12px; background: rgba(0,0,0,.65); }
+  .strip { display: flex; margin-top: 10px; border-radius: 6px; overflow: hidden;
+           cursor: crosshair; position: relative; background: var(--panel); min-height: 64px; }
+  .strip img { flex: 1 1 0; min-width: 0; height: 64px; object-fit: cover; display: block;
+               opacity: 0; transition: opacity .3s; pointer-events: none; }
+  .strip img.loaded { opacity: 1; }
+  .strip .cursor { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff;
+                   pointer-events: none; }
+  .bar { position: relative; height: 26px; margin-top: 6px; background: var(--panel);
+         border: 1px solid var(--border); border-radius: 6px; cursor: pointer; }
+  .bar .seg { position: absolute; top: 2px; bottom: 2px; background: var(--keep);
+              opacity: .75; border-radius: 4px; }
+  .bar .seg.pending { background: var(--accent); opacity: .6; }
+  .bar .playhead { position: absolute; top: -3px; bottom: -3px; width: 2px; background: #fff; }
+  .controls { display: flex; gap: 8px; align-items: center; margin-top: 12px; flex-wrap: wrap; }
+  button { background: var(--panel); color: var(--text); border: 1px solid var(--border);
+           border-radius: 6px; padding: 7px 14px; font: inherit; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--keep); border-color: var(--keep); color: #fff; font-weight: 600; }
+  button.primary:disabled { opacity: .5; cursor: default; }
+  kbd { background: var(--border); border-radius: 3px; padding: 0 5px; font-size: 11px; }
+  .hint { color: var(--muted); font-size: 12px; margin-top: 6px; }
+  table { width: 100%; border-collapse: collapse; margin-top: 14px; }
+  th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--border); }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; }
+  td input { width: 110px; background: var(--bg); color: var(--text); border: 1px solid var(--border);
+             border-radius: 4px; padding: 4px 6px; font: inherit; }
+  .status-done { color: var(--keep); }
+  .status-error { color: var(--err); }
+  .status-running { color: var(--accent); }
+  .files { color: var(--muted); font-size: 12px; }
+  .banner { background: var(--panel); border: 1px solid var(--border); border-radius: 6px;
+            padding: 8px 12px; margin-top: 10px; color: var(--muted); font-size: 13px; display: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1 id="fileName">…</h1>
+    <span class="muted" id="fileInfo"></span>
+    <span style="flex:1"></span>
+    <button id="btnOpen">Open…</button>
+    <span id="pathBox" style="display:none">
+      <input id="pathInput" placeholder="/path/to/VID_....insv" style="width:280px;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:6px 8px;font:inherit">
+      <button id="pathGo">Open</button>
+    </span>
+  </header>
+
+  <video id="video" controls preload="metadata" src="/video" playsinline></video>
+  <div class="scrub" id="scrub">
+    <img id="scrubImg" alt="">
+    <div class="time" id="scrubTime">0:00.000</div>
+    <div class="steps">
+      <button data-step="-5">−5s</button><button data-step="-1">−1s</button><button data-step="-0.0333">−1f</button><button data-step="0.0333">+1f</button><button data-step="1">+1s</button><button data-step="5">+5s</button>
+    </div>
+  </div>
+
+  <div class="strip" id="strip"><div class="cursor" id="stripCursor" style="display:none"></div></div>
+  <div class="bar" id="bar"><div class="playhead" id="playhead"></div></div>
+
+  <div class="banner" id="banner"></div>
+
+  <div class="controls">
+    <button id="btnIn">Mark start <kbd>I</kbd></button>
+    <button id="btnOut">Mark end <kbd>O</kbd></button>
+    <span class="muted" id="pendingLabel"></span>
+    <span style="flex:1"></span>
+    <button class="primary" id="btnCut" disabled>Cut segments</button>
+  </div>
+  <div class="hint">
+    <kbd>Space</kbd> play/pause &nbsp; <kbd>←</kbd>/<kbd>→</kbd> ±1s &nbsp;
+    <kbd>Shift</kbd>+<kbd>←</kbd>/<kbd>→</kbd> ±5s &nbsp; <kbd>,</kbd>/<kbd>.</kbd> ±1 frame.
+    When cutting, the start snaps back to the previous keyframe, so segments may begin slightly earlier.
+  </div>
+
+  <table id="segTable" style="display:none">
+    <thead><tr><th>#</th><th>Start</th><th>End</th><th>Length</th><th></th><th>Status</th></tr></thead>
+    <tbody id="segBody"></tbody>
+  </table>
+</div>
+
+<script>
+'use strict';
+
+const video = document.getElementById('video');
+const strip = document.getElementById('strip');
+const stripCursor = document.getElementById('stripCursor');
+const bar = document.getElementById('bar');
+const playhead = document.getElementById('playhead');
+const banner = document.getElementById('banner');
+
+const THUMBS = 30;
+const FRAME = 1 / 30;
+
+let duration = 0;
+let pendingIn = null;
+let segments = [];   // {start, end, jobId, status, files}
+let info = null;
+let stripBuilt = false;
+
+const fmt = t => {
+  if (t == null) return '';
+  const m = Math.floor(t / 60), s = t - m * 60;
+  return m + ':' + s.toFixed(3).padStart(6, '0');
+};
+const parseTime = str => {
+  const m = /^(?:(\d+):)?(\d+(?:\.\d+)?)$/.exec(str.trim());
+  return m ? (m[1] ? parseInt(m[1]) * 60 : 0) + parseFloat(m[2]) : null;
+};
+
+fetch('/info').then(r => r.json()).then(i => {
+  info = i;
+  if (!i.fileName) {
+    document.getElementById('fileName').textContent = 'No file opened';
+    video.style.display = 'none';
+    showBanner('Click "Open…" to choose an *.insv or *.lrv file.');
+    return;
+  }
+  document.getElementById('fileName').textContent = i.fileName;
+  if (!duration && i.duration > 0) setDuration(i.duration);
+  updateFileInfo();
+  if (!i.ffmpeg) showBanner('ffmpeg not found on PATH — filmstrip thumbnails are unavailable. ' +
+    'Playback and cutting still work. Install ffmpeg (e.g. "brew install ffmpeg") for the filmstrip.');
+});
+
+async function openFile(path) {
+  const response = await fetch('/open', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(path ? { path } : {})
+  });
+  if (response.status === 501) { // No native dialog on this OS, ask for the path instead.
+    document.getElementById('pathBox').style.display = '';
+    document.getElementById('pathInput').focus();
+    return;
+  }
+  if (!response.ok) { showBanner(await response.text()); return; }
+  const result = await response.json();
+  if (result.fileName) location.reload();
+}
+
+// Another file can be opened from outside (drag&drop onto the launcher app) —
+// reload when the server-side file changes under this page.
+setInterval(async () => {
+  try {
+    const current = (await (await fetch('/info')).json()).fileName;
+    if (info && current !== info.fileName) location.reload();
+  } catch (e) { /* server gone, nothing to do */ }
+}, 3000);
+
+document.getElementById('btnOpen').onclick = () => openFile();
+document.getElementById('pathGo').onclick = () => openFile(document.getElementById('pathInput').value);
+document.getElementById('pathInput').addEventListener('keydown', ev => {
+  if (ev.key === 'Enter') openFile(ev.target.value);
+  ev.stopPropagation();
+});
+
+function updateFileInfo() {
+  if (!info) return;
+  const parts = [];
+  if (duration) parts.push(fmt(duration));
+  if (info.groupFiles.length > 1) parts.push('group of ' + info.groupFiles.length + ' files');
+  if (info.previewFileName !== info.fileName) parts.push('preview: ' + info.previewFileName);
+  document.getElementById('fileInfo').textContent = parts.join(' · ');
+}
+
+video.addEventListener('loadedmetadata', () => {
+  if (video.duration && isFinite(video.duration)) setDuration(video.duration);
+});
+video.addEventListener('error', enableScrubMode);
+// Some browsers (e.g. Brave) silently refuse to stream the video: no error event,
+// readyState stays 0. Fall back to server-rendered frames after a grace period.
+setTimeout(() => { if (video.readyState === 0) enableScrubMode(); }, 4000);
+
+// ------------------------------------------------ scrub mode (no native playback)
+
+let scrubMode = false;
+let virtualTime = 0;
+let scrubTimer = null;
+
+function enableScrubMode() {
+  if (info && !info.fileName) return;
+  if (scrubMode || !(!info || info.ffmpeg)) {
+    if (info && !info.ffmpeg) showBanner('The browser can\'t play this video and ffmpeg is not available ' +
+      'for preview frames. You can still enter segment times manually and cut.');
+    return;
+  }
+  scrubMode = true;
+  video.pause();
+  video.style.display = 'none';
+  document.getElementById('scrub').style.display = 'block';
+  showBanner('This browser doesn\'t stream the video — showing preview frames instead. ' +
+    'Click the filmstrip or use the step buttons to move around; cutting is unaffected.');
+  seekTo(virtualTime);
+}
+
+function getTime() { return scrubMode ? virtualTime : video.currentTime; }
+
+function seekTo(t) {
+  t = Math.max(0, Math.min(duration || t, t));
+  if (!scrubMode) { video.currentTime = t; return; }
+  virtualTime = t;
+  document.getElementById('scrubTime').textContent = fmt(t);
+  clearTimeout(scrubTimer);
+  scrubTimer = setTimeout(() => {
+    document.getElementById('scrubImg').src = '/thumb?t=' + t.toFixed(3) + '&h=480';
+  }, 150);
+}
+
+document.querySelectorAll('#scrub .steps button').forEach(b =>
+  b.onclick = () => seekTo(getTime() + parseFloat(b.dataset.step)));
+
+function setDuration(d) {
+  if (duration) return;
+  duration = d;
+  updateFileInfo();
+  buildStrip();
+}
+
+function showBanner(text) {
+  banner.textContent = text;
+  banner.style.display = 'block';
+}
+
+function buildStrip() {
+  if (stripBuilt || !duration || !(!info || info.ffmpeg)) return;
+  stripBuilt = true;
+  for (let i = 0; i < THUMBS; i++) {
+    const t = duration * (i + 0.5) / THUMBS;
+    const img = document.createElement('img');
+    img.loading = 'lazy';
+    img.src = '/thumb?t=' + t.toFixed(2) + '&h=128';
+    img.onload = () => img.classList.add('loaded');
+    strip.appendChild(img);
+  }
+}
+
+const posToTime = (el, ev) => {
+  const rect = el.getBoundingClientRect();
+  return Math.max(0, Math.min(duration, (ev.clientX - rect.left) / rect.width * duration));
+};
+
+strip.addEventListener('click', ev => { if (duration) seekTo(posToTime(strip, ev)); });
+strip.addEventListener('mousemove', ev => {
+  if (!duration) return;
+  stripCursor.style.display = 'block';
+  stripCursor.style.left = (posToTime(strip, ev) / duration * 100) + '%';
+});
+strip.addEventListener('mouseleave', () => stripCursor.style.display = 'none');
+bar.addEventListener('click', ev => { if (duration) seekTo(posToTime(bar, ev)); });
+
+setInterval(() => {
+  if (duration) playhead.style.left = (getTime() / duration * 100) + '%';
+}, 100);
+
+// ------------------------------------------------ segments
+
+function markIn() {
+  pendingIn = getTime();
+  render();
+}
+
+function markOut() {
+  const t = getTime();
+  if (pendingIn == null || t <= pendingIn) { pendingIn = null; render(); return; }
+  segments.push({ start: pendingIn, end: t, status: null });
+  segments.sort((a, b) => a.start - b.start);
+  pendingIn = null;
+  render();
+}
+
+function render() {
+  document.getElementById('pendingLabel').textContent =
+    pendingIn != null ? 'start marked at ' + fmt(pendingIn) + ' — press O at the end' : '';
+
+  bar.querySelectorAll('.seg').forEach(el => el.remove());
+  for (const seg of segments) addSegDiv(seg.start, seg.end, false);
+  if (pendingIn != null) addSegDiv(pendingIn, Math.max(getTime(), pendingIn + 0.2), true);
+
+  const table = document.getElementById('segTable');
+  const body = document.getElementById('segBody');
+  table.style.display = segments.length ? '' : 'none';
+  body.innerHTML = '';
+
+  segments.forEach((seg, i) => {
+    const tr = document.createElement('tr');
+
+    const tdN = document.createElement('td');
+    tdN.textContent = i + 1;
+
+    const tdStart = document.createElement('td');
+    const tdEnd = document.createElement('td');
+    for (const [td, key] of [[tdStart, 'start'], [tdEnd, 'end']]) {
+      const input = document.createElement('input');
+      input.value = fmt(seg[key]);
+      input.disabled = !!seg.status;
+      input.onchange = () => {
+        const t = parseTime(input.value);
+        if (t != null) seg[key] = t;
+        render();
+      };
+      td.appendChild(input);
+    }
+
+    const tdLen = document.createElement('td');
+    tdLen.textContent = fmt(seg.end - seg.start);
+
+    const tdActions = document.createElement('td');
+    const play = document.createElement('button');
+    play.textContent = '▶';
+    play.title = 'Preview this segment';
+    play.onclick = () => previewSegment(seg);
+    tdActions.appendChild(play);
+    if (!seg.status) {
+      const del = document.createElement('button');
+      del.textContent = '✕';
+      del.title = 'Remove';
+      del.style.marginLeft = '6px';
+      del.onclick = () => { segments.splice(i, 1); render(); };
+      tdActions.appendChild(del);
+    }
+
+    const tdStatus = document.createElement('td');
+    if (seg.status) {
+      const span = document.createElement('span');
+      span.className = 'status-' + seg.status;
+      span.textContent = seg.status === 'running' ? 'cutting…' :
+                         seg.status === 'done' ? 'done' : 'error: ' + (seg.error || '');
+      tdStatus.appendChild(span);
+      if (seg.files && seg.files.length) {
+        const files = document.createElement('div');
+        files.className = 'files';
+        files.textContent = seg.files.join(', ');
+        tdStatus.appendChild(files);
+      }
+    }
+
+    tr.append(tdN, tdStart, tdEnd, tdLen, tdActions, tdStatus);
+    body.appendChild(tr);
+  });
+
+  document.getElementById('btnCut').disabled = !segments.some(s => !s.status);
+}
+
+function addSegDiv(start, end, pending) {
+  if (!duration) return;
+  const div = document.createElement('div');
+  div.className = 'seg' + (pending ? ' pending' : '');
+  div.style.left = (start / duration * 100) + '%';
+  div.style.width = (Math.max(end - start, duration / 300) / duration * 100) + '%';
+  bar.insertBefore(div, playhead);
+}
+
+let previewStop = null;
+function previewSegment(seg) {
+  if (scrubMode) { seekTo(seg.start); return; }
+  if (previewStop) video.removeEventListener('timeupdate', previewStop);
+  video.currentTime = seg.start;
+  video.play();
+  previewStop = () => {
+    if (video.currentTime >= seg.end) {
+      video.pause();
+      video.removeEventListener('timeupdate', previewStop);
+      previewStop = null;
+    }
+  };
+  video.addEventListener('timeupdate', previewStop);
+}
+
+// ------------------------------------------------ cutting
+
+async function cutAll() {
+  const pending = segments.filter(s => !s.status);
+  for (const seg of pending) {
+    seg.status = 'running';
+    render();
+    try {
+      const response = await fetch('/cut', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ start: seg.start, end: seg.end })
+      });
+      if (!response.ok) throw new Error(await response.text());
+      seg.jobId = (await response.json()).job;
+      await waitForJob(seg);
+    } catch (e) {
+      seg.status = 'error';
+      seg.error = e.message;
+    }
+    render();
+  }
+}
+
+async function waitForJob(seg) {
+  for (;;) {
+    await new Promise(r => setTimeout(r, 1500));
+    const jobs = await (await fetch('/jobs')).json();
+    const job = jobs.find(j => j.id === seg.jobId);
+    if (!job) throw new Error('job disappeared');
+    if (job.status !== 'running') {
+      seg.status = job.status;
+      seg.error = job.error;
+      seg.files = job.files;
+      return;
+    }
+  }
+}
+
+document.getElementById('btnIn').onclick = markIn;
+document.getElementById('btnOut').onclick = markOut;
+document.getElementById('btnCut').onclick = cutAll;
+
+document.addEventListener('keydown', ev => {
+  if (ev.target.tagName === 'INPUT') return;
+  const step = ev.shiftKey ? 5 : 1;
+  switch (ev.key) {
+    case ' ': ev.preventDefault(); if (!scrubMode) video.paused ? video.play() : video.pause(); break;
+    case 'ArrowLeft': ev.preventDefault(); seekTo(getTime() - step); break;
+    case 'ArrowRight': ev.preventDefault(); seekTo(getTime() + step); break;
+    case ',': seekTo(getTime() - FRAME); break;
+    case '.': seekTo(getTime() + FRAME); break;
+    case 'i': case 'I': markIn(); break;
+    case 'o': case 'O': markOut(); break;
+  }
+});
+
+render();
+</script>
+</body>
+</html>
