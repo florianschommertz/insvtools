@@ -3,6 +3,9 @@ target/
 .DS_Store
 *.log
 .playwright-mcp/
-src/test/resources/*.insv
-src/test/resources/*.lrv
+# Camera videos anywhere in the tree — they are large and never belong in git.
+*.insv
+*.lrv
+*.mp4
+# except the small tracked test fixture
 !src/test/resources/sample.insv
