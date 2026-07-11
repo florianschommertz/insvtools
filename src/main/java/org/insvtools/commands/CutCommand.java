@@ -69,7 +69,10 @@ public class CutCommand extends AbstractCommand {
             return new File(cutDir, fileNameWOExt + ".cut" + ext);
         }
         else {
-            return new File(cutFileName.replace(mainFileNameWoExt, fileNameWOExt));
+            // Keep the group file's own extension (e.g. LRV_*.lrv), the provided cut file
+            // name carries the main file's extension.
+            return new File(cutFileName.replace(mainFileNameWoExt, fileNameWOExt)
+                    .replaceAll(Pattern.quote(fileExtension(mainFile)) + "$", Matcher.quoteReplacement(ext)));
         }
     }
 
